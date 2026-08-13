@@ -1,0 +1,253 @@
+
+<style>
+  .wrap { padding: 1rem 0; font-family: var(--font-sans); }
+  .card { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 1.25rem; margin-bottom: 1rem; }
+  textarea { width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: 12px; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); padding: 10px; background: var(--color-background-secondary); color: var(--color-text-primary); resize: vertical; }
+  .out { background: var(--color-background-secondary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); padding: 1rem; font-family: var(--font-mono); font-size: 11.5px; color: var(--color-text-primary); white-space: pre; overflow-x: auto; max-height: 460px; overflow-y: auto; }
+  button { border: 0.5px solid var(--color-border-secondary); background: transparent; color: var(--color-text-primary); padding: 8px 18px; border-radius: var(--border-radius-md); cursor: pointer; font-size: 14px; margin-right: 8px; }
+  button:hover { background: var(--color-background-secondary); }
+  button.primary { background: var(--color-background-info); color: var(--color-text-info); border-color: transparent; }
+  .label { font-size: 13px; color: var(--color-text-secondary); margin-bottom: 6px; }
+  .hint { font-size: 12px; color: var(--color-text-tertiary); margin-top: 6px; line-height: 1.6; }
+  .step { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
+  .snum { min-width: 22px; height: 22px; border-radius: 50%; background: var(--color-background-info); color: var(--color-text-info); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 500; flex-shrink: 0; margin-top: 1px; }
+  .stxt { font-size: 12px; color: var(--color-text-secondary); line-height: 1.6; }
+  .upload-area { border: 1px dashed var(--color-border-secondary); border-radius: var(--border-radius-md); padding: 20px; text-align: center; cursor: pointer; color: var(--color-text-secondary); font-size: 13px; margin-bottom: 10px; transition: background 0.15s; }
+  .upload-area:hover { background: var(--color-background-secondary); }
+  h2.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  #fileInput { display: none; }
+  .success-badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius: var(--border-radius-md); background: var(--color-background-success); color: var(--color-text-success); margin-left: 8px; }
+  .err-badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius: var(--border-radius-md); background: var(--color-background-danger); color: var(--color-text-danger); margin-left: 8px; }
+</style>
+
+<div class="wrap">
+  <h2 class="sr-only">Daily CSV to Pine Script converter for options reversal zones</h2>
+
+  <div class="card">
+    <div class="label" style="font-size:14px; font-weight:500; margin-bottom:12px;">Daily workflow</div>
+    <div class="step"><div class="snum">1</div><div class="stxt">Upload your CSV file every morning (same format as today_data.csv)</div></div>
+    <div class="step"><div class="snum">2</div><div class="stxt">Click Generate Pine Script</div></div>
+    <div class="step"><div class="snum">3</div><div class="stxt">Copy → paste into TradingView Pine Editor → Add to chart → select your strike</div></div>
+  </div>
+
+  <div class="card">
+    <div class="label">Upload your CSV file</div>
+    <div class="upload-area" onclick="document.getElementById('fileInput').click()" id="dropZone">
+      <i class="ti ti-upload" style="font-size:24px; margin-bottom:6px; display:block;" aria-hidden="true"></i>
+      Click to upload CSV &nbsp;<span id="fileName" style="font-weight:500;"></span>
+    </div>
+    <input type="file" id="fileInput" accept=".csv,.txt">
+
+    <div class="label" style="margin-top:12px;">Or paste CSV content directly</div>
+    <textarea id="inp" rows="6" placeholder="Paste CSV here..."></textarea>
+
+    <div style="margin-top:12px; display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end;">
+      <div style="flex:1; min-width:180px;">
+        <div class="label">Expiry Date</div>
+        <input type="text" id="expiryInput" placeholder="e.g. 12 Jun 2025"
+          style="width:100%; box-sizing:border-box; font-family:var(--font-sans); font-size:13px;
+                 border:0.5px solid var(--color-border-secondary); border-radius:var(--border-radius-md);
+                 padding:8px 10px; background:var(--color-background-secondary); color:var(--color-text-primary);">
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; padding-bottom:1px;">
+        <button class="primary" onclick="generate()" id="genBtn"><i class="ti ti-code" aria-hidden="true"></i> Generate Pine Script</button>
+        <button onclick="clearAll()"><i class="ti ti-trash" aria-hidden="true"></i> Clear</button>
+      </div>
+    </div>
+    <div id="parseStatus"></div>
+  </div>
+
+  <div id="outWrap" style="display:none" class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <span style="font-size:14px; font-weight:500;">Pine Script <span id="dateTag" class="success-badge"></span></span>
+      <button onclick="copyScript()" id="copyBtn"><i class="ti ti-copy" aria-hidden="true"></i> Copy</button>
+    </div>
+    <div class="out" id="out"></div>
+    <div class="hint">Paste into TradingView → Pine Editor → Add to chart → Settings → Select Strike dropdown</div>
+  </div>
+</div>
+
+<script>
+let csvText = '';
+
+document.getElementById('fileInput').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('fileName').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    csvText = ev.target.result;
+    document.getElementById('inp').value = csvText;
+    document.getElementById('parseStatus').innerHTML = '<span class="success-badge"><i class="ti ti-check"></i> File loaded: ' + file.name + '</span>';
+  };
+  reader.readAsText(file);
+});
+
+function clearAll() {
+  document.getElementById('inp').value = '';
+  document.getElementById('fileName').textContent = '';
+  document.getElementById('parseStatus').innerHTML = '';
+  document.getElementById('outWrap').style.display = 'none';
+  document.getElementById('fileInput').value = '';
+  document.getElementById('expiryInput').value = '';
+}
+
+function parseCSV(raw) {
+  const lines = raw.trim().split('\n').map(l => l.trim()).filter(l => l);
+  const data = [];
+  for (const line of lines) {
+    const cols = line.split(',').map(c => c.trim());
+    const strike = parseFloat(cols[0]);
+    if (isNaN(strike)) continue;
+    // columns: Strike(0), CE(1), PE(2), IndAvg(3), BL(4), UCE133(5), UCE15(6), UPE133(7), UPE15(8), LCE15(9), LCE2(10), LPE15(11), LPE2(12)
+    data.push({
+      strike: strike,
+      avg:     cols[3]  || '',
+      bl:      cols[4]  || '',
+      uce133:  cols[5]  || '',
+      uce15:   cols[6]  || '',
+      upe133:  cols[7]  || '',
+      upe15:   cols[8]  || '',
+      lce15:   cols[9]  || '',
+      lce2:    cols[10] || '',
+      lpe15:   cols[11] || '',
+      lpe2:    cols[12] || ''
+    });
+  }
+  return data;
+}
+
+function fv(v) {
+  const n = parseFloat(v);
+  return isNaN(n) ? '0' : n.toFixed(4);
+}
+
+function arr(data, key) {
+  return data.map(d => fv(d[key])).join(', ');
+}
+
+function generate() {
+  const raw = document.getElementById('inp').value.trim();
+  if (!raw) { document.getElementById('parseStatus').innerHTML = '<span class="err-badge">No data found. Upload a CSV or paste content.</span>'; return; }
+
+  const data = parseCSV(raw);
+  if (data.length === 0) { document.getElementById('parseStatus').innerHTML = '<span class="err-badge">Could not parse data. Check CSV format.</span>'; return; }
+
+  const expiry = document.getElementById('expiryInput').value.trim();
+  const expiryTag = expiry ? ` | Expiry: ${expiry}` : '';
+
+  const strikes = data.map(d => `"${d.strike}"`);
+  const defaultS = `"${data[Math.floor(data.length / 2)].strike}"`;
+  const today = new Date().toLocaleDateString('en-IN', {day:'2-digit', month:'short', year:'numeric'});
+
+  const L = [];
+  L.push('//@version=5');
+  L.push(`indicator("Options Reversal Zones - ${today}${expiryTag}", overlay=true, max_lines_count=500, max_labels_count=500)`);
+  L.push('');
+  L.push('// ── Strike Selector ──────────────────────────────────────');
+  L.push(`selected = input.string(${defaultS}, "Select Strike", options=[${strikes.join(', ')}])`);
+  L.push('');
+  L.push('// ── Zone Toggles ─────────────────────────────────────────');
+  L.push('show_avg    = input.bool(true,  "Individual Average")');
+  L.push('show_bl     = input.bool(true,  "Boundary Line")');
+  L.push('show_uce    = input.bool(true,  "Upper Reversal Zone CE")');
+  L.push('show_upe    = input.bool(true,  "Upper Reversal Zone PE")');
+  L.push('show_lce    = input.bool(true,  "Lower Reversal Zone CE")');
+  L.push('show_lpe    = input.bool(true,  "Lower Reversal Zone PE")');
+  L.push('show_lbl    = input.bool(true,  "Show Labels")');
+  L.push('lw          = input.int(1, "Line Width", minval=1, maxval=4)');
+  L.push('');
+  L.push('// ── Data from CSV (exact values, no recalculation) ───────');
+  L.push(`var string[] strike_arr  = array.from(${strikes.join(', ')})`);
+  L.push(`var float[]  avg_arr     = array.from(${arr(data,'avg')})`);
+  L.push(`var float[]  bl_arr      = array.from(${arr(data,'bl')})`);
+  L.push(`var float[]  uce133_arr  = array.from(${arr(data,'uce133')})`);
+  L.push(`var float[]  uce15_arr   = array.from(${arr(data,'uce15')})`);
+  L.push(`var float[]  upe133_arr  = array.from(${arr(data,'upe133')})`);
+  L.push(`var float[]  upe15_arr   = array.from(${arr(data,'upe15')})`);
+  L.push(`var float[]  lce15_arr   = array.from(${arr(data,'lce15')})`);
+  L.push(`var float[]  lce2_arr    = array.from(${arr(data,'lce2')})`);
+  L.push(`var float[]  lpe15_arr   = array.from(${arr(data,'lpe15')})`);
+  L.push(`var float[]  lpe2_arr    = array.from(${arr(data,'lpe2')})`);
+  L.push('');
+  L.push('// ── Helpers ──────────────────────────────────────────────');
+  L.push('f_line(y, col, w) =>');
+  L.push('    line.new(bar_index-1, y, bar_index, y, extend=extend.both, color=col, width=w)');
+  L.push('');
+  L.push('f_lbl(y, txt, col) =>');
+  L.push('    if show_lbl');
+  L.push('        label.new(bar_index, y, txt, xloc=xloc.bar_index, yloc=yloc.price,');
+  L.push('                  style=label.style_label_left, color=color.new(col,80),');
+  L.push('                  textcolor=col, size=size.small)');
+  L.push('');
+  L.push('// ── Plot on last bar ─────────────────────────────────────');
+  L.push('idx = array.indexof(strike_arr, selected)');
+  L.push('');
+  L.push('if barstate.islast and idx >= 0');
+  L.push('    s = selected');
+  if (expiry) {
+    L.push(`    label.new(bar_index, high, "Expiry: ${expiry}", xloc=xloc.bar_index, yloc=yloc.abovebar,`);
+    L.push('              style=label.style_label_down, color=color.new(color.yellow,60),');
+    L.push('              textcolor=color.yellow, size=size.normal)');
+  }
+  L.push('    if show_avg');
+  L.push('        v = array.get(avg_arr, idx)');
+  L.push('        f_line(v, color.new(color.gray, 20), lw)');
+  L.push('        f_lbl(v, s + " Avg " + str.tostring(v, "#.00"), color.gray)');
+  L.push('    if show_bl');
+  L.push('        v = array.get(bl_arr, idx)');
+  L.push('        f_line(v, color.new(color.orange, 20), lw)');
+  L.push('        f_lbl(v, s + " BL " + str.tostring(v, "#.00"), color.orange)');
+  L.push('    if show_uce');
+  L.push('        v = array.get(uce133_arr, idx)');
+  L.push('        f_line(v, color.new(color.red, 20), lw)');
+  L.push('        f_lbl(v, s + " UCE×1.33 " + str.tostring(v, "#.00"), color.red)');
+  L.push('        v := array.get(uce15_arr, idx)');
+  L.push('        f_line(v, color.new(color.red, 40), lw)');
+  L.push('        f_lbl(v, s + " UCE×1.5 " + str.tostring(v, "#.00"), color.red)');
+  L.push('    if show_upe');
+  L.push('        v = array.get(upe133_arr, idx)');
+  L.push('        f_line(v, color.new(color.purple, 20), lw)');
+  L.push('        f_lbl(v, s + " UPE×1.33 " + str.tostring(v, "#.00"), color.purple)');
+  L.push('        v := array.get(upe15_arr, idx)');
+  L.push('        f_line(v, color.new(color.purple, 40), lw)');
+  L.push('        f_lbl(v, s + " UPE×1.5 " + str.tostring(v, "#.00"), color.purple)');
+  L.push('    if show_lce');
+  L.push('        v = array.get(lce15_arr, idx)');
+  L.push('        f_line(v, color.new(color.teal, 20), lw)');
+  L.push('        f_lbl(v, s + " LCE×1.5 " + str.tostring(v, "#.00"), color.teal)');
+  L.push('        v := array.get(lce2_arr, idx)');
+  L.push('        f_line(v, color.new(color.teal, 40), lw)');
+  L.push('        f_lbl(v, s + " LCE×2 " + str.tostring(v, "#.00"), color.teal)');
+  L.push('    if show_lpe');
+  L.push('        v = array.get(lpe15_arr, idx)');
+  L.push('        f_line(v, color.new(color.blue, 20), lw)');
+  L.push('        f_lbl(v, s + " LPE×1.5 " + str.tostring(v, "#.00"), color.blue)');
+  L.push('        v := array.get(lpe2_arr, idx)');
+  L.push('        f_line(v, color.new(color.blue, 40), lw)');
+  L.push('        f_lbl(v, s + " LPE×2 " + str.tostring(v, "#.00"), color.blue)');
+  L.push('');
+  L.push('// ── Legend ───────────────────────────────────────────────');
+  L.push('plot(na, "Individual Average",     color=color.gray)');
+  L.push('plot(na, "Boundary Line",          color=color.orange)');
+  L.push('plot(na, "Upper Reversal Zone CE", color=color.red)');
+  L.push('plot(na, "Upper Reversal Zone PE", color=color.purple)');
+  L.push('plot(na, "Lower Reversal Zone CE", color=color.teal)');
+  L.push('plot(na, "Lower Reversal Zone PE", color=color.blue)');
+
+  document.getElementById('out').textContent = L.join('\n');
+  document.getElementById('dateTag').textContent = today + (expiry ? ` · ${expiry}` : '');
+  document.getElementById('outWrap').style.display = '';
+  document.getElementById('parseStatus').innerHTML = `<span class="success-badge"><i class="ti ti-check"></i> ${data.length} strikes loaded</span>`;
+  document.getElementById('outWrap').scrollIntoView({behavior:'smooth'});
+}
+
+function copyScript() {
+  const txt = document.getElementById('out').textContent;
+  navigator.clipboard.writeText(txt).then(() => {
+    const btn = document.getElementById('copyBtn');
+    btn.innerHTML = '<i class="ti ti-check" aria-hidden="true"></i> Copied!';
+    setTimeout(() => btn.innerHTML = '<i class="ti ti-copy" aria-hidden="true"></i> Copy', 2000);
+  });
+}
+</script>
